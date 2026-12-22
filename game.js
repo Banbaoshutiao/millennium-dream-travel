@@ -1,0 +1,1596 @@
+/* ==========================================================================
+   梦维行 · 千禧年之梦 — game logic / audio / input / persistence
+   Vanilla JS, no build step. Works on desktop (WASD + Z/X/C) and touch.
+   ========================================================================== */
+(() => {
+  'use strict';
+
+  /* ------------------------------------------------------------------------
+     Constants & tiny helpers
+     ------------------------------------------------------------------------ */
+  const STORE_KEY = 'dreamwalk.millennium.v1';
+  const WORLD = { w: 1600, h: 900 };
+  const VIEW_BASE_H = 540;
+  const SPAWN = { x: 800, y: 600, facing: 'down' };
+  const PLAYER = { radius: 10.5, offsetY: 6, walkSpeed: 138, runSpeed: 224 };
+  const NPC = {
+    x: 895, y: 550, colX: 895, colY: 542, colR: 16,
+    interactR: 82, drawW: 36, drawH: 64
+  };
+  const FACING_ROW = { down: 0, left: 1, up: 2, right: 3 };
+  const FACINGS = ['down', 'left', 'up', 'right'];
+  const WALK_BOUNDS = { minX: 66, maxX: 1534, minY: 496, maxY: 808 };
+  const FRAME_COLUMNS = [0, 1, 2, 1];
+
+  // Solid feet-level footprints (world units). They are deliberately a little
+  // smaller than the painted props so squeezing between them still feels good.
+  const RECT_COLLIDERS = [
+    { x: 438, y: 498, w: 86, h: 26 },   // bicycle parked by the kerb
+    { x: 594, y: 492, w: 22, h: 30 },   // bus-stop sign pole
+    { x: 307, y: 482, w: 24, h: 26 },   // fire hydrant
+    { x: 1320, y: 474, w: 48, h: 50 },  // green postbox
+    { x: 1501, y: 466, w: 50, h: 68 },  // vending machine
+    { x: 1376, y: 677, w: 140, h: 68 }, // parked taxi
+    { x: 388, y: 793, w: 68, h: 25 },   // left bench
+    { x: 1158, y: 793, w: 68, h: 25 }   // right bench
+  ];
+  const LAMP_GLOWS = [
+    { x: 399, y: 288 }, { x: 1073, y: 288 }, { x: 1503, y: 288 }
+  ];
+  const MAIN_SCRIPT = [
+    { speaker: '测试人物', text: '你也听见那声钟响了吗？每年最后一夜，梦溪街都会少一盏灯。' },
+    { speaker: '主角', text: '听见了。所以我站在这里——有什么心愿，交给我吧。' },
+    { speaker: '测试人物', text: '我想让街角那家旧网吧，再亮一次霓虹。让晚归的人知道，还有地方可以去。' },
+    { speaker: '主角', text: '那就把今晚的梦，借给它三分钟。灯会记得，你也会。' },
+    { speaker: '测试人物', text: '看，招牌亮了。原来千禧年没有走远，它只是在等有人回头。' },
+    { speaker: '测试人物', text: '谢谢你，做梦的人。等钟声落下，我们就在下一场梦里再见。' }
+  ];
+  const AFTER_SCRIPT = [
+    { speaker: '测试人物', text: '灯还亮着呢。再站一会儿吧，今晚的风很温柔。' },
+    { speaker: '主角', text: '嗯。等钟声敲过十二下，我就把这条街，好好记在心里。' },
+    { speaker: '测试人物', text: '一言为定。下一场梦，也要记得抬头看看月亮。' }
+  ];
+  const OBJECTIVE_OPEN = '走近站在网吧门口的那个人，按 Z 与「测试人物」交谈。';
+  const OBJECTIVE_DONE = '心愿已了。随便逛逛吧，梦溪街的灯会为你亮到天亮。';
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const pad2 = n => String(n).padStart(2, '0');
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const num = (v, fallback) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  /* ------------------------------------------------------------------------
+     DOM
+     ------------------------------------------------------------------------ */
+  const app = $('#app');
+  const bootScreen = $('#screen-boot');
+  const homeScreen = $('#screen-home');
+  const gameScreen = $('#screen-game');
+  const homeMenu = $('.home-menu');
+  const homeNewBtn = $('.menu-item[data-action="new"]');
+  const homeExitBtn = $('.menu-item[data-action="exit"]');
+  const btnContinue = $('#btn-continue');
+  const continueNote = $('#continue-note');
+  const musicToggle = $('#music-toggle');
+  const musicToggleLabel = $('#music-toggle-label');
+  const gameSound = $('#game-sound');
+  const gameSettings = $('#game-settings');
+  const objectiveCard = $('#objective-card');
+  const objectiveText = $('#objective-text');
+  const gameViewport = $('#game-viewport');
+  const gameCanvas = $('#game-canvas');
+  const interactPrompt = $('#interact-prompt');
+  const gameToast = $('#game-toast');
+  const dialogueLayer = $('#dialogue-layer');
+  const dialoguePortraitHero = $('#dialogue-portrait-hero');
+  const dialoguePortraitNpc = $('#dialogue-portrait-npc');
+  const dialogueBox = $('#dialogue-box');
+  const dialogueSpeaker = $('#dialogue-speaker');
+  const dialogueText = $('#dialogue-text');
+  const dialogueProgress = $('#dialogue-progress');
+  const nextLabel = $('.next-label', dialogueLayer);
+  const touchControls = $('#touch-controls');
+  const joystick = $('#joystick');
+  const joystickKnob = $('#joystick-knob');
+  const cgModal = $('#cg-modal');
+  const cgPanel = $('.cg-panel', cgModal);
+  const cgNote = $('#cg-note');
+  const cgWatch = $('#cg-watch');
+  const cgSkip = $('#cg-skip');
+  const settingsModal = $('#settings-modal');
+  const settingsPanel = $('.settings-panel', settingsModal);
+  const settingsClose = $('#settings-close');
+  const settingsDone = $('#settings-done');
+  const settingsReset = $('#settings-reset');
+  const deviceOptions = $('.device-options', settingsModal);
+  const musicRange = $('#music-volume');
+  const musicOut = $('#music-volume-out');
+  const sfxRange = $('#sfx-volume');
+  const sfxOut = $('#sfx-volume-out');
+  const voiceToggle = $('#voice-toggle');
+  const motionToggle = $('#motion-toggle');
+  const exitScreen = $('#exit-screen');
+  const exitMessage = $('#exit-message');
+  const exitReturn = $('#exit-return');
+  const toast = $('#toast');
+  const ctx = gameCanvas.getContext('2d', { alpha: false });
+  const panelList = [settingsPanel, cgPanel];
+
+  /* ------------------------------------------------------------------------
+     Persistent state
+     ------------------------------------------------------------------------ */
+  function readStore() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function writeStore() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, settings, game }));
+    } catch (err) {
+      /* Storage can be unavailable in private modes; the game still runs. */
+    }
+  }
+
+  function normalizeSettings(raw) {
+    const s = { device: 'auto', music: 70, sfx: 62, voice: true, motion: true, muted: false };
+    if (!raw || typeof raw !== 'object') return s;
+    if (['auto', 'pc', 'mobile'].includes(raw.device)) s.device = raw.device;
+    s.music = clamp(Math.round(num(raw.music, 70)), 0, 100);
+    s.sfx = clamp(Math.round(num(raw.sfx, 62)), 0, 100);
+    s.voice = raw.voice !== false;
+    s.motion = raw.motion !== false;
+    s.muted = raw.muted === true;
+    return s;
+  }
+
+  function makeDefaultGame() {
+    return {
+      started: false, completed: false, progress: 0, talking: false,
+      x: SPAWN.x, y: SPAWN.y, facing: SPAWN.facing
+    };
+  }
+
+  function normalizeGame(raw) {
+    const g = makeDefaultGame();
+    if (!raw || typeof raw !== 'object') return g;
+    g.started = raw.started === true;
+    g.completed = raw.completed === true;
+    g.progress = clamp(Math.floor(num(raw.progress, 0)), 0, MAIN_SCRIPT.length);
+    g.talking = raw.talking === true;
+    g.x = clamp(num(raw.x, SPAWN.x), WALK_BOUNDS.minX, WALK_BOUNDS.maxX);
+    g.y = clamp(num(raw.y, SPAWN.y), WALK_BOUNDS.minY, WALK_BOUNDS.maxY);
+    g.facing = FACINGS.includes(raw.facing) ? raw.facing : SPAWN.facing;
+    if (!g.started) return makeDefaultGame();
+    if (g.completed || g.progress >= MAIN_SCRIPT.length) {
+      g.completed = true;
+      g.progress = MAIN_SCRIPT.length;
+      g.talking = false;
+    }
+    if (!canStand(g.x, g.y)) {
+      g.x = SPAWN.x;
+      g.y = SPAWN.y;
+      g.facing = SPAWN.facing;
+    }
+    return g;
+  }
+
+  const loadedStore = readStore();
+  let settings = normalizeSettings(loadedStore && loadedStore.settings);
+  let game = normalizeGame(loadedStore && loadedStore.game);
+
+  /* ------------------------------------------------------------------------
+     Runtime state
+     ------------------------------------------------------------------------ */
+  let appScreen = 'boot';
+  const modal = { current: null, previousFocus: null };
+  const player = { x: game.x, y: game.y, facing: game.facing, moving: false, walkTime: 0 };
+  const cam = { x: 0, y: 0 };
+  const view = { w: 960, h: 540, cssW: 960, cssH: 540, scaleX: 1, scaleY: 1, dpr: 1 };
+  const input = { keys: new Set(), touch: { x: 0, y: 0, run: false } };
+  const dialogue = {
+    active: false, lines: [], index: 0, after: false,
+    chars: [], fullText: '', shown: 0, full: false, clock: 0
+  };
+  const audio = { unlocked: false };
+  let joystickPointer = null;
+  let cgLoading = false;
+  let cgTimerNote = 0;
+  let cgTimerEnter = 0;
+  let resumeTimer = 0;
+  let flashTimer = 0;
+  let gameToastTimer = 0;
+  let globalToastTimer = 0;
+  let lastFarHint = -9999;
+  let lastTypeSound = 0;
+  let saveClock = 0;
+  let lastFrame = performance.now();
+
+  /* ------------------------------------------------------------------------
+     Images
+     ------------------------------------------------------------------------ */
+  const mapImage = new Image();
+  const heroImage = new Image();
+  const npcImage = new Image();
+
+  function loadImage(image, src) {
+    return new Promise(resolve => {
+      let settled = false;
+      const done = ok => {
+        if (settled) return;
+        settled = true;
+        if (!ok) console.warn('Image could not be loaded:', src);
+        resolve(ok);
+      };
+      image.addEventListener('load', () => done(true), { once: true });
+      image.addEventListener('error', () => done(false), { once: true });
+      image.src = src;
+      if (image.complete && image.naturalWidth > 0) done(true);
+    });
+  }
+
+  function imageReady(image) {
+    return !!(image && image.complete && image.naturalWidth > 0);
+  }
+
+  /* ------------------------------------------------------------------------
+     Collision, movement & camera
+     ------------------------------------------------------------------------ */
+  function canStand(x, y) {
+    if (x < WALK_BOUNDS.minX || x > WALK_BOUNDS.maxX ||
+        y < WALK_BOUNDS.minY || y > WALK_BOUNDS.maxY) return false;
+    const px = x;
+    const py = y - PLAYER.offsetY;
+    for (let i = 0; i < RECT_COLLIDERS.length; i++) {
+      const r = RECT_COLLIDERS[i];
+      const nx = clamp(px, r.x, r.x + r.w);
+      const ny = clamp(py, r.y, r.y + r.h);
+      const dx = px - nx;
+      const dy = py - ny;
+      if (dx * dx + dy * dy < PLAYER.radius * PLAYER.radius) return false;
+    }
+    const dxN = px - NPC.colX;
+    const dyN = py - NPC.colY;
+    const keep = NPC.colR + PLAYER.radius;
+    return dxN * dxN + dyN * dyN >= keep * keep;
+  }
+
+  function npcDistance() {
+    return Math.hypot(player.x - NPC.colX, (player.y - PLAYER.offsetY) - NPC.colY);
+  }
+
+  function cameraTarget() {
+    return {
+      x: clamp(player.x - view.w * 0.5, 0, Math.max(0, WORLD.w - view.w)),
+      y: clamp(player.y - view.h * 0.58, 0, Math.max(0, WORLD.h - view.h))
+    };
+  }
+
+  function updateCamera(dt, snap = false) {
+    const target = cameraTarget();
+    if (snap) {
+      cam.x = target.x;
+      cam.y = target.y;
+      return;
+    }
+    const k = 1 - Math.exp(-7 * Math.max(0, dt));
+    cam.x += (target.x - cam.x) * k;
+    cam.y += (target.y - cam.y) * k;
+    cam.x = clamp(cam.x, 0, Math.max(0, WORLD.w - view.w));
+    cam.y = clamp(cam.y, 0, Math.max(0, WORLD.h - view.h));
+  }
+
+  function resizeGame() {
+    if (appScreen !== 'game') return;
+    const rect = gameViewport.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return;
+    const dpr = clamp(window.devicePixelRatio || 1, 1, 2);
+    const bw = Math.max(1, Math.round(rect.width * dpr));
+    const bh = Math.max(1, Math.round(rect.height * dpr));
+    if (gameCanvas.width !== bw) gameCanvas.width = bw;
+    if (gameCanvas.height !== bh) gameCanvas.height = bh;
+
+    let vh = VIEW_BASE_H;
+    let vw = VIEW_BASE_H * (rect.width / rect.height);
+    if (vw > WORLD.w) {
+      vw = WORLD.w;
+      vh = WORLD.w * (rect.height / rect.width);
+    }
+    if (vh > WORLD.h) {
+      vh = WORLD.h;
+      vw = WORLD.h * (rect.width / rect.height);
+    }
+    view.w = vw;
+    view.h = vh;
+    view.cssW = rect.width;
+    view.cssH = rect.height;
+    view.scaleX = rect.width / vw;
+    view.scaleY = rect.height / vh;
+    view.dpr = dpr;
+    cam.x = clamp(cam.x, 0, Math.max(0, WORLD.w - vw));
+    cam.y = clamp(cam.y, 0, Math.max(0, WORLD.h - vh));
+  }
+
+  function updatePlayer(dt) {
+    if (appScreen !== 'game' || modal.current || dialogue.active) {
+      player.moving = false;
+      return;
+    }
+    let ix = 0;
+    let iy = 0;
+    if (input.keys.has('KeyA') || input.keys.has('ArrowLeft')) ix -= 1;
+    if (input.keys.has('KeyD') || input.keys.has('ArrowRight')) ix += 1;
+    if (input.keys.has('KeyW') || input.keys.has('ArrowUp')) iy -= 1;
+    if (input.keys.has('KeyS') || input.keys.has('ArrowDown')) iy += 1;
+    if (Math.hypot(input.touch.x, input.touch.y) > 0.12) {
+      ix += input.touch.x;
+      iy += input.touch.y;
+    }
+    let length = Math.hypot(ix, iy);
+    if (length < 0.05) {
+      player.moving = false;
+      return;
+    }
+    if (length > 1) {
+      ix /= length;
+      iy /= length;
+      length = 1;
+    }
+    if (Math.abs(ix) > Math.abs(iy) + 0.05) {
+      player.facing = ix < 0 ? 'left' : 'right';
+    } else if (Math.abs(iy) > 0.05) {
+      player.facing = iy < 0 ? 'up' : 'down';
+    }
+
+    const sprint = input.keys.has('KeyC') || input.keys.has('ShiftLeft') ||
+      input.keys.has('ShiftRight') || input.touch.run;
+    const speed = sprint ? PLAYER.runSpeed : PLAYER.walkSpeed;
+    const dx = ix * speed * dt;
+    const dy = iy * speed * dt;
+    let moved = false;
+    if (dx !== 0 && canStand(player.x + dx, player.y)) {
+      player.x += dx;
+      moved = true;
+    }
+    if (dy !== 0 && canStand(player.x, player.y + dy)) {
+      player.y += dy;
+      moved = true;
+    }
+    player.moving = moved;
+    if (moved) player.walkTime += dt * (sprint ? 1.35 : 1);
+    // The renderer and collision use the live player object; persist the same
+    // coordinates so Continue resumes exactly where the player last stood.
+    game.x = player.x;
+    game.y = player.y;
+    game.facing = player.facing;
+  }
+
+  /* ------------------------------------------------------------------------
+     Device mode / objective / UI sync
+     ------------------------------------------------------------------------ */
+  function isMobileMode() {
+    if (settings.device === 'mobile') return true;
+    if (settings.device === 'pc') return false;
+    try {
+      return window.matchMedia('(pointer: coarse)').matches ||
+        window.innerWidth <= 820 || window.innerHeight > window.innerWidth * 1.15;
+    } catch (err) {
+      return window.innerWidth <= 820;
+    }
+  }
+
+  function updateDeviceMode() {
+    gameScreen.classList.toggle('device-mobile', isMobileMode());
+  }
+
+  function applyMotion() {
+    document.documentElement.classList.toggle('reduce-motion', !settings.motion);
+  }
+
+  function syncHomeProgress() {
+    const exists = game.started === true;
+    btnContinue.disabled = !exists;
+    btnContinue.setAttribute('aria-disabled', String(!exists));
+    if (!exists) continueNote.textContent = '暂无梦迹';
+    else if (game.completed) continueNote.textContent = '心愿已了';
+    else if (game.progress > 0) continueNote.textContent = `梦迹 ${pad2(game.progress)} / 06`;
+    else continueNote.textContent = '梦迹尚新';
+  }
+
+  function updateObjective() {
+    objectiveCard.classList.toggle('is-complete', game.completed);
+    objectiveText.textContent = game.completed ? OBJECTIVE_DONE : OBJECTIVE_OPEN;
+  }
+
+  function syncSettingsUI() {
+    const effective = settings.device === 'auto' ? (isMobileMode() ? 'mobile' : 'pc') : settings.device;
+    $$('.device-option', settingsModal).forEach(btn => {
+      const selected = btn.dataset.device === effective;
+      btn.classList.toggle('is-selected', selected);
+      btn.setAttribute('aria-checked', String(selected));
+      btn.tabIndex = selected ? 0 : -1;
+    });
+    musicRange.value = String(settings.music);
+    musicOut.value = String(settings.music);
+    musicOut.textContent = String(settings.music);
+    sfxRange.value = String(settings.sfx);
+    sfxOut.value = String(settings.sfx);
+    sfxOut.textContent = String(settings.sfx);
+    voiceToggle.checked = settings.voice;
+    motionToggle.checked = settings.motion;
+  }
+
+  function setDevice(device) {
+    settings.device = device;
+    writeStore();
+    syncSettingsUI();
+    updateDeviceMode();
+    sfx('ui');
+  }
+
+  function resetSettings() {
+    settings = normalizeSettings(null);
+    applyMotion();
+    updateDeviceMode();
+    syncSettingsUI();
+    writeStore();
+    syncAudio(true);
+    showToast('已恢复默认设置。', 1800);
+    sfx('ui');
+  }
+
+  /* ------------------------------------------------------------------------
+     Audio: three local tracks + tiny synthesized UI sounds
+     ------------------------------------------------------------------------ */
+  function makeTrack(src, preload) {
+    const track = new Audio();
+    track.preload = preload;
+    track.loop = true;
+    track.volume = 0;
+    track._blockedUntil = 0;
+    track._playPending = false;
+    track.src = src;
+    return track;
+  }
+
+  const tracks = {
+    home: makeTrack('assets/audio/home-theme.ogg', 'auto'),
+    city: makeTrack('assets/audio/city.ogg', 'metadata'),
+    shop: makeTrack('assets/audio/shop.ogg', 'metadata')
+  };
+  const TRACK_BASE_VOLUME = { home: 0.55, city: 0.42, shop: 0.42 };
+  const trackTargets = { home: 0, city: 0, shop: 0 };
+  let actx = null;
+
+  function isAudioOn() {
+    return audio.unlocked && !settings.muted;
+  }
+
+  function ensureAudioContext() {
+    if (!actx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { actx = new AC(); } catch (err) { actx = null; }
+    }
+    if (actx && actx.state === 'suspended') {
+      const p = actx.resume();
+      if (p && p.catch) p.catch(() => {});
+    }
+    return actx;
+  }
+
+  function tryPlayTrack(track) {
+    if (!track.paused || track._playPending) return;
+    const now = performance.now();
+    if (track._blockedUntil && now < track._blockedUntil) return;
+    try {
+      const p = track.play();
+      if (p && typeof p.then === 'function') {
+        track._playPending = true;
+        p.then(() => {
+          track._playPending = false;
+          track._blockedUntil = 0;
+        }).catch(() => {
+          track._playPending = false;
+          track._blockedUntil = performance.now() + 900;
+        });
+      }
+    } catch (err) {
+      track._blockedUntil = now + 900;
+    }
+  }
+
+  function syncAudio(retry = false) {
+    const on = isAudioOn();
+    let desired = null;
+    if (on && appScreen === 'home') desired = 'home';
+    else if (on && appScreen === 'game') desired = game.completed ? 'shop' : 'city';
+    Object.keys(tracks).forEach(name => {
+      const track = tracks[name];
+      const target = desired === name ? TRACK_BASE_VOLUME[name] : 0;
+      trackTargets[name] = target;
+      if (retry) track._blockedUntil = 0;
+      if (target > 0) tryPlayTrack(track);
+      if (target === 0 && track.paused === false) {
+        // Let the fade in updateTracks decide when to pause; this just keeps
+        // a newly-created, never-heard track from lingering at zero volume.
+        if (track.volume === 0) track.pause();
+      }
+    });
+    updateAudioUI();
+  }
+
+  function updateAudioUI() {
+    const on = isAudioOn();
+    musicToggle.classList.toggle('is-playing', on);
+    musicToggle.classList.toggle('is-muted', !on);
+    musicToggle.setAttribute('aria-pressed', String(on));
+    musicToggleLabel.textContent = on ? '原声播放中' : '点击开启原声';
+    gameSound.classList.toggle('is-muted', !on);
+    gameSound.setAttribute('aria-pressed', String(on));
+    gameSound.setAttribute('aria-label', on ? '切换音乐（正在播放）' : '切换音乐（点击开启）');
+  }
+
+  function updateTracks(now) {
+    const master = clamp(settings.music / 100, 0, 1);
+    Object.keys(tracks).forEach(name => {
+      const track = tracks[name];
+      const target = trackTargets[name] * master;
+      const diff = target - track.volume;
+      if (target <= 0.0001) {
+        if (track.volume > 0.004) track.volume = Math.max(0, track.volume - Math.max(0.012, track.volume * 0.16));
+        else {
+          track.volume = 0;
+          if (!track.paused) {
+            try { track.pause(); } catch (err) { /* ignore */ }
+          }
+        }
+        return;
+      }
+      if (Math.abs(diff) > 0.003) {
+        track.volume = clamp(track.volume + diff * 0.12, 0, 1);
+      } else {
+        track.volume = target;
+      }
+      tryPlayTrack(track);
+      if (track._blockedUntil && now >= track._blockedUntil) track._blockedUntil = 0;
+    });
+  }
+
+  function handleFirstGesture(e) {
+    // The two sound buttons handle their very first click themselves, so the
+    // "点击开启原声" button means "start" rather than "start then mute".
+    if (e.target && e.target.closest && e.target.closest('#music-toggle, #game-sound')) return;
+    if (!audio.unlocked) {
+      audio.unlocked = true;
+      ensureAudioContext();
+      syncAudio(true);
+    } else if (isAudioOn()) {
+      ensureAudioContext();
+      syncAudio(true);
+    }
+  }
+
+  function toggleAudio() {
+    if (!audio.unlocked) {
+      audio.unlocked = true;
+      settings.muted = false;
+      ensureAudioContext();
+    } else {
+      settings.muted = !settings.muted;
+      if (!settings.muted) ensureAudioContext();
+    }
+    writeStore();
+    syncAudio(true);
+    sfx(settings.muted ? 'close' : 'ui');
+  }
+
+  function tone(freq, dur, vol, delay = 0, endFreq = null, type = 'sine') {
+    if (!actx || !isAudioOn() || vol <= 0.0001) return;
+    try {
+      const t0 = actx.currentTime + Math.max(0, delay);
+      const osc = actx.createOscillator();
+      const gain = actx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(20, freq), t0);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + Math.min(0.012, dur * 0.28));
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(gain);
+      gain.connect(actx.destination);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.04);
+    } catch (err) { /* audio is an enhancement, never a blocker */ }
+  }
+
+  function sfx(kind) {
+    if (!isAudioOn()) return;
+    if (!ensureAudioContext()) return;
+    const v = clamp(settings.sfx / 100, 0, 1);
+    if (v <= 0) return;
+    switch (kind) {
+      case 'ui':
+        tone(780, 0.055, 0.048 * v, 0, 1040, 'triangle');
+        break;
+      case 'open':
+        tone(520, 0.085, 0.045 * v, 0, 760, 'sine');
+        tone(760, 0.11, 0.036 * v, 0.055, 1040, 'sine');
+        break;
+      case 'close':
+        tone(680, 0.08, 0.036 * v, 0, 470, 'sine');
+        break;
+      case 'next':
+        tone(620, 0.045, 0.03 * v, 0, 520, 'triangle');
+        break;
+      case 'type': {
+        const now = performance.now();
+        if (now - lastTypeSound < 60) return;
+        lastTypeSound = now;
+        const base = dialogue.lines[dialogue.index] && dialogue.lines[dialogue.index].speaker === '主角' ? 520 : 690;
+        const step = (dialogue.shown % 3) * 32;
+        tone(base + step, 0.03, 0.022 * v, 0, null, 'triangle');
+        break;
+      }
+      case 'complete':
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+          tone(f, 0.28, 0.055 * v, i * 0.12, null, 'sine');
+        });
+        tone(261.63, 0.8, 0.025 * v, 0, null, 'triangle');
+        break;
+      default:
+        break;
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Screen / modal helpers
+     ------------------------------------------------------------------------ */
+  function activateScreen(active) {
+    [bootScreen, homeScreen, gameScreen].forEach(screen => {
+      const on = screen === active;
+      screen.classList.toggle('is-active', on);
+      screen.setAttribute('aria-hidden', String(!on));
+    });
+  }
+
+  function showToast(message, ms = 2000) {
+    clearTimeout(globalToastTimer);
+    toast.textContent = message;
+    toast.classList.add('is-visible');
+    globalToastTimer = setTimeout(() => toast.classList.remove('is-visible'), ms);
+  }
+
+  function showGameToast(message, ms = 2400) {
+    clearTimeout(gameToastTimer);
+    gameToast.textContent = message;
+    gameToast.classList.add('is-visible');
+    gameToastTimer = setTimeout(() => gameToast.classList.remove('is-visible'), ms);
+  }
+
+  function isNativeControl(target) {
+    return !!(target && target.closest && target.closest('button, input, select, textarea, a[href], [role="button"]'));
+  }
+
+  function getFocusable(container) {
+    return $$('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])', container)
+      .filter(el => el.getClientRects().length > 0 && el.getAttribute('aria-hidden') !== 'true');
+  }
+
+  function trapTab(e, container) {
+    const items = getFocusable(container);
+    if (!items.length) {
+      e.preventDefault();
+      const panel = $('.modal-panel', container) || container;
+      if (panel && panel.focus) {
+        panel.tabIndex = -1;
+        panel.focus({ preventScroll: true });
+      }
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !container.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !container.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  function restoreFocus(fallback) {
+    const previous = modal.previousFocus;
+    modal.previousFocus = null;
+    if (previous && typeof previous.focus === 'function' && !previous.disabled &&
+        previous.getClientRects().length > 0) {
+      previous.focus({ preventScroll: true });
+      return;
+    }
+    if (fallback && typeof fallback.focus === 'function') fallback.focus({ preventScroll: true });
+  }
+
+  function openSettings() {
+    if (modal.current || appScreen === 'boot' || appScreen === 'exit' || dialogue.active) return;
+    modal.previousFocus = document.activeElement;
+    modal.current = 'settings';
+    clearGameInput();
+    syncSettingsUI();
+    const settingsPanel = $('.modal-panel', settingsModal);
+    settingsModal.classList.remove('hidden');
+    settingsModal.hidden = false;
+    settingsModal.setAttribute('aria-hidden', 'false');
+    if (settingsPanel) settingsPanel.scrollTop = 0;
+    requestAnimationFrame(() => {
+      if (settingsPanel) settingsPanel.scrollTop = 0;
+      settingsClose.focus({ preventScroll: true });
+    });
+    sfx('open');
+  }
+
+  function closeSettings() {
+    if (modal.current !== 'settings') return;
+    settingsModal.classList.add('hidden');
+    settingsModal.hidden = true;
+    settingsModal.setAttribute('aria-hidden', 'true');
+    modal.current = null;
+    writeStore();
+    if (appScreen === 'game') {
+      updateDeviceMode();
+      resizeGame();
+    }
+    restoreFocus(appScreen === 'game' ? gameCanvas : homeNewBtn);
+    sfx('close');
+  }
+
+  function openExit() {
+    if (modal.current || appScreen !== 'home') return;
+    writeStore();
+    modal.previousFocus = document.activeElement;
+    modal.current = 'exit';
+    exitMessage.textContent = game.started
+      ? '梦迹已收好。现在，可以安心回到现实了。'
+      : '夜深了。谢谢你路过这场千禧年的梦。';
+    exitScreen.classList.remove('hidden');
+    exitScreen.hidden = false;
+    exitScreen.setAttribute('aria-hidden', 'false');
+    appScreen = 'exit';
+    app.dataset.screen = 'exit';
+    syncAudio(true);
+    requestAnimationFrame(() => exitReturn.focus({ preventScroll: true }));
+    sfx('close');
+  }
+
+  function returnFromExit() {
+    if (modal.current !== 'exit') return;
+    exitScreen.classList.add('hidden');
+    exitScreen.hidden = true;
+    exitScreen.setAttribute('aria-hidden', 'true');
+    modal.current = null;
+    appScreen = 'home';
+    app.dataset.screen = 'home';
+    syncHomeProgress();
+    syncAudio(true);
+    restoreFocus(homeNewBtn);
+    sfx('ui');
+  }
+
+  /* ------------------------------------------------------------------------
+     Home / new game / continue
+     ------------------------------------------------------------------------ */
+  function enterHome() {
+    appScreen = 'home';
+    modal.current = null;
+    app.dataset.screen = 'home';
+    activateScreen(homeScreen);
+    homeScreen.classList.add('is-ready');
+    homeScreen.classList.remove('is-entering');
+    void homeScreen.offsetWidth;
+    homeScreen.classList.add('is-entering');
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => homeScreen.classList.remove('is-entering'), 1150);
+    syncHomeProgress();
+    applyMotion();
+    updateDeviceMode();
+    syncAudio(true);
+  }
+
+  function requestNewGame() {
+    if (modal.current || appScreen !== 'home') return;
+    modal.previousFocus = document.activeElement;
+    modal.current = 'cg';
+    cgLoading = false;
+    clearTimeout(cgTimerNote);
+    clearTimeout(cgTimerEnter);
+    cgPanel.classList.remove('is-loading');
+    cgPanel.removeAttribute('aria-busy');
+    cgNote.hidden = true;
+    cgWatch.removeAttribute('aria-disabled');
+    cgSkip.removeAttribute('aria-disabled');
+    cgModal.classList.remove('hidden');
+    cgModal.hidden = false;
+    cgModal.setAttribute('aria-hidden', 'false');
+    requestAnimationFrame(() => cgSkip.focus({ preventScroll: true }));
+    sfx('open');
+  }
+
+  function hideCgModal() {
+    clearTimeout(cgTimerNote);
+    clearTimeout(cgTimerEnter);
+    cgLoading = false;
+    cgPanel.classList.remove('is-loading');
+    cgPanel.removeAttribute('aria-busy');
+    cgModal.classList.add('hidden');
+    cgModal.hidden = true;
+    cgModal.setAttribute('aria-hidden', 'true');
+    cgWatch.removeAttribute('aria-disabled');
+    cgSkip.removeAttribute('aria-disabled');
+    if (modal.current === 'cg') modal.current = null;
+  }
+
+  function skipCgHandler() {
+    if (cgLoading || modal.current !== 'cg') return;
+    hideCgModal();
+    modal.previousFocus = null;
+    startNewGame();
+  }
+
+  function watchCgHandler() {
+    if (cgLoading || modal.current !== 'cg') return;
+    cgLoading = true;
+    cgPanel.classList.add('is-loading');
+    cgPanel.setAttribute('aria-busy', 'true');
+    cgWatch.setAttribute('aria-disabled', 'true');
+    cgSkip.setAttribute('aria-disabled', 'true');
+    sfx('ui');
+    cgTimerNote = setTimeout(() => {
+      if (modal.current !== 'cg') return;
+      cgNote.hidden = false;
+      cgNote.removeAttribute('aria-hidden');
+      cgNote.setAttribute('aria-hidden', 'false');
+      sfx('open');
+    }, 650);
+    cgTimerEnter = setTimeout(() => {
+      if (modal.current !== 'cg') return;
+      hideCgModal();
+      modal.previousFocus = null;
+      startNewGame();
+    }, 2500);
+  }
+
+  function startNewGame() {
+    game = {
+      started: true, completed: false, progress: 0, talking: false,
+      x: SPAWN.x, y: SPAWN.y, facing: SPAWN.facing
+    };
+    writeStore();
+    updateObjective();
+    syncHomeProgress();
+    enterGame(true, false);
+  }
+
+  function continueGame() {
+    if (!game.started || modal.current || appScreen !== 'home') return;
+    const shouldResume = !game.completed && (game.talking || game.progress > 0);
+    enterGame(false, shouldResume);
+  }
+
+  function enterGame(fresh, resume) {
+    if (resumeTimer) {
+      clearTimeout(resumeTimer);
+      resumeTimer = 0;
+    }
+    appScreen = 'game';
+    modal.current = null;
+    app.dataset.screen = 'game';
+    dialogue.active = false;
+    dialogueLayer.hidden = true;
+    dialogueLayer.setAttribute('aria-hidden', 'true');
+    gameScreen.classList.remove('dialogue-open');
+    activateScreen(gameScreen);
+    if (fresh) {
+      player.x = SPAWN.x;
+      player.y = SPAWN.y;
+      player.facing = SPAWN.facing;
+    } else {
+      player.x = clamp(game.x, WALK_BOUNDS.minX, WALK_BOUNDS.maxX);
+      player.y = clamp(game.y, WALK_BOUNDS.minY, WALK_BOUNDS.maxY);
+      player.facing = FACINGS.includes(game.facing) ? game.facing : SPAWN.facing;
+      if (!canStand(player.x, player.y)) {
+        player.x = SPAWN.x;
+        player.y = SPAWN.y;
+        player.facing = SPAWN.facing;
+      }
+    }
+    player.walkTime = 0;
+    player.moving = false;
+    clearGameInput();
+    updateObjective();
+    applyMotion();
+    updateDeviceMode();
+    resizeGame();
+    updateCamera(0, true);
+    syncAudio(true);
+    updateAudioUI();
+    if (fresh) {
+      showGameToast(isMobileMode()
+        ? '摇杆行走 · 靠近人物后按 Z 交谈 · 按住 C 疾行'
+        : 'WASD 行走 · 靠近人物后按 Z 交谈 · 按住 C 疾行', 3400);
+    } else if (resume) {
+      resumeTimer = setTimeout(() => {
+        resumeTimer = 0;
+        if (appScreen === 'game' && !modal.current && !dialogue.active) {
+          openDialogue(MAIN_SCRIPT, clamp(game.progress, 0, MAIN_SCRIPT.length - 1), false);
+        }
+      }, 280);
+    }
+    try { gameCanvas.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+  }
+
+  /* ------------------------------------------------------------------------
+     Dialogue & objective
+     ------------------------------------------------------------------------ */
+  function openDialogue(lines, startIndex, after) {
+    if (dialogue.active || appScreen !== 'game' || modal.current) return;
+    dialogue.active = true;
+    dialogue.lines = lines;
+    dialogue.after = after === true;
+    dialogue.index = clamp(Math.floor(num(startIndex, 0)), 0, lines.length - 1);
+    if (!dialogue.after) {
+      game.talking = true;
+      writeStore();
+    }
+    clearGameInput();
+    interactPrompt.hidden = true;
+    dialogueLayer.hidden = false;
+    dialogueLayer.setAttribute('aria-hidden', 'false');
+    gameScreen.classList.add('dialogue-open');
+    showDialogueLine();
+    dialogueBox.focus({ preventScroll: true });
+    sfx('open');
+  }
+
+  function showDialogueLine() {
+    const line = dialogue.lines[dialogue.index];
+    dialogue.fullText = line.text;
+    dialogue.chars = Array.from(line.text);
+    dialogue.shown = 0;
+    dialogue.clock = 0;
+    dialogue.full = dialogue.chars.length === 0;
+    dialogueText.textContent = '';
+    dialogueSpeaker.textContent = line.speaker;
+    const heroSpeaks = line.speaker === '主角';
+    dialoguePortraitHero.classList.toggle('is-speaking', heroSpeaks);
+    dialoguePortraitNpc.classList.toggle('is-speaking', !heroSpeaks);
+    dialogueLayer.classList.remove('is-complete-line');
+    const total = pad2(dialogue.lines.length);
+    dialogueProgress.textContent = dialogue.after
+      ? `余音 ${pad2(dialogue.index + 1)} / ${total}`
+      : `${pad2(dialogue.index + 1)} / ${total}`;
+    nextLabel.textContent = '轻触继续';
+    if (dialogue.full) finishTyping();
+  }
+
+  function finishTyping() {
+    dialogue.shown = dialogue.chars.length;
+    dialogueText.textContent = dialogue.fullText;
+    dialogue.full = true;
+    dialogue.clock = 0;
+    dialogueLayer.classList.add('is-complete-line');
+    nextLabel.textContent = dialogue.index >= dialogue.lines.length - 1
+      ? (dialogue.after ? '收好余音' : '收下心愿')
+      : '继续';
+  }
+
+  function updateDialogue(dt) {
+    if (!dialogue.active || dialogue.full) return;
+    dialogue.clock += dt * 30;
+    if (dialogue.clock < 1) return;
+    const add = Math.floor(dialogue.clock);
+    dialogue.clock -= add;
+    const previous = dialogue.shown;
+    dialogue.shown = Math.min(dialogue.chars.length, dialogue.shown + add);
+    if (dialogue.shown !== previous) {
+      dialogueText.textContent = dialogue.chars.slice(0, dialogue.shown).join('');
+      sfx('type');
+    }
+    if (dialogue.shown >= dialogue.chars.length) finishTyping();
+  }
+
+  function advanceDialogue() {
+    if (!dialogue.active) return;
+    if (!dialogue.full) {
+      finishTyping();
+      sfx('ui');
+      return;
+    }
+    sfx('next');
+    if (dialogue.index < dialogue.lines.length - 1) {
+      if (!dialogue.after) {
+        game.progress = Math.max(game.progress, dialogue.index + 1);
+        game.talking = true;
+        writeStore();
+        syncHomeProgress();
+      }
+      dialogue.index += 1;
+      showDialogueLine();
+      return;
+    }
+    const wasAfter = dialogue.after;
+    closeDialogue();
+    if (!wasAfter) completeStory();
+  }
+
+  function closeDialogue() {
+    if (!dialogue.active) return;
+    const wasMain = !dialogue.after;
+    dialogue.active = false;
+    dialogueLayer.hidden = true;
+    dialogueLayer.setAttribute('aria-hidden', 'true');
+    gameScreen.classList.remove('dialogue-open');
+    dialogueText.textContent = '';
+    interactPrompt.hidden = true;
+    if (wasMain) {
+      game.talking = false;
+      writeStore();
+    }
+    clearGameInput();
+    if (appScreen === 'game') {
+      try { gameCanvas.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function completeStory() {
+    game.completed = true;
+    game.progress = MAIN_SCRIPT.length;
+    game.talking = false;
+    updateObjective();
+    syncHomeProgress();
+    writeStore();
+    showGameToast('心愿已了。梦溪街的灯，会为你亮到天亮。', 3600);
+    sfx('complete');
+    syncAudio(true);
+  }
+
+  function interact() {
+    if (appScreen !== 'game' || dialogue.active || modal.current) return;
+    if (npcDistance() <= NPC.interactR) {
+      if (game.completed) openDialogue(AFTER_SCRIPT, 0, true);
+      else openDialogue(MAIN_SCRIPT, clamp(game.progress, 0, MAIN_SCRIPT.length - 1), false);
+    } else {
+      const now = performance.now();
+      if (now - lastFarHint > 2200) {
+        lastFarHint = now;
+        showGameToast('走近网吧门口的那个人，再按 Z 交谈。', 1900);
+      }
+    }
+  }
+
+  function updatePrompt() {
+    const near = appScreen === 'game' && !dialogue.active && !modal.current &&
+      npcDistance() <= NPC.interactR;
+    if (near) {
+      const sx = (NPC.x - cam.x) * view.scaleX;
+      const sy = (NPC.y - NPC.drawH - cam.y) * view.scaleY;
+      const visible = sx > -40 && sx < view.cssW + 40 && sy > -20 && sy < view.cssH + 20;
+      if (visible) {
+        interactPrompt.style.left = `${sx.toFixed(1)}px`;
+        interactPrompt.style.top = `${sy.toFixed(1)}px`;
+        interactPrompt.hidden = false;
+        return;
+      }
+    }
+    interactPrompt.hidden = true;
+  }
+
+  /* ------------------------------------------------------------------------
+     Canvas rendering
+     ------------------------------------------------------------------------ */
+  const FIREFLIES = Array.from({ length: 18 }, (_, i) => {
+    const u = (i * 0.61803398875 + 0.11) % 1;
+    const v = (i * 0.38196601125 + 0.17) % 1;
+    return {
+      x: 96 + u * 1408,
+      y: 512 + v * 232,
+      phase: i * 1.37,
+      r: 1.1 + (i % 3) * 0.45
+    };
+  });
+
+  function drawFallbackMap(ctx2) {
+    ctx2.fillStyle = '#0c1430';
+    ctx2.fillRect(0, 0, WORLD.w, WORLD.h);
+    ctx2.fillStyle = '#243058';
+    ctx2.fillRect(0, 0, WORLD.w, 448);
+    ctx2.fillStyle = '#68708c';
+    ctx2.fillRect(0, 464, WORLD.w, 96);
+    ctx2.fillStyle = '#1b233e';
+    ctx2.fillRect(0, 560, WORLD.w, 236);
+    ctx2.fillStyle = '#d6c48e';
+    for (let x = 40; x < WORLD.w; x += 180) ctx2.fillRect(x, 672, 80, 5);
+    ctx2.fillStyle = '#ffd386';
+    for (let x = 120; x < WORLD.w; x += 270) ctx2.fillRect(x, 356, 16, 24);
+    ctx2.fillStyle = '#8ce6e8';
+    ctx2.fillRect(760, 388, 190, 36);
+  }
+
+  function drawLamps(ctx2, now) {
+    ctx2.save();
+    ctx2.globalCompositeOperation = 'screen';
+    for (let i = 0; i < LAMP_GLOWS.length; i++) {
+      const lamp = LAMP_GLOWS[i];
+      if (lamp.x + 120 < cam.x || lamp.x - 120 > cam.x + view.w ||
+          lamp.y + 120 < cam.y || lamp.y - 120 > cam.y + view.h) continue;
+      const pulse = settings.motion ? 0.88 + 0.12 * Math.sin(now * 0.0017 + i * 2.1) : 1;
+      const gradient = ctx2.createRadialGradient(lamp.x, lamp.y, 2, lamp.x, lamp.y, 118);
+      gradient.addColorStop(0, `rgba(255, 216, 140, ${0.19 * pulse})`);
+      gradient.addColorStop(0.42, `rgba(255, 168, 96, ${0.07 * pulse})`);
+      gradient.addColorStop(1, 'rgba(255, 150, 80, 0)');
+      ctx2.fillStyle = gradient;
+      ctx2.fillRect(lamp.x - 118, lamp.y - 118, 236, 236);
+    }
+    ctx2.restore();
+  }
+
+  function drawShadow(ctx2, x, y, rx, ry) {
+    ctx2.save();
+    ctx2.fillStyle = 'rgba(2, 5, 16, 0.40)';
+    ctx2.beginPath();
+    ctx2.ellipse(Math.round(x), Math.round(y), rx, ry, 0, 0, Math.PI * 2);
+    ctx2.fill();
+    ctx2.restore();
+  }
+
+  function drawPlayer(ctx2) {
+    const frame = player.moving ? FRAME_COLUMNS[Math.floor(player.walkTime * 8) % FRAME_COLUMNS.length] : 0;
+    const row = FACING_ROW[player.facing] || 0;
+    const dw = 68;
+    const dh = 68;
+    const dx = Math.round(player.x - dw / 2);
+    const dy = Math.round(player.y - dh + 3);
+    if (imageReady(heroImage)) {
+      ctx2.drawImage(heroImage, frame * 32, row * 32, 32, 32, dx, dy, dw, dh);
+    } else {
+      ctx2.fillStyle = '#d8a47c';
+      ctx2.fillRect(dx + 18, dy + 14, 32, 54);
+      ctx2.fillStyle = '#22263e';
+      ctx2.fillRect(dx + 15, dy + 6, 38, 24);
+    }
+  }
+
+  function drawNpc(ctx2, now) {
+    const bob = settings.motion ? Math.sin(now / 760) * 1.1 : 0;
+    const dx = Math.round(NPC.x - NPC.drawW / 2);
+    const dy = Math.round(NPC.y - NPC.drawH + 2 + bob);
+    if (imageReady(npcImage)) {
+      ctx2.drawImage(npcImage, dx, dy, NPC.drawW, NPC.drawH);
+    } else {
+      ctx2.fillStyle = '#e0b28d';
+      ctx2.fillRect(dx + 9, dy + 14, 18, 44);
+    }
+  }
+
+  function drawFireflies(ctx2, now) {
+    if (!settings.motion) return;
+    ctx2.save();
+    ctx2.globalCompositeOperation = 'screen';
+    for (let i = 0; i < FIREFLIES.length; i++) {
+      const fly = FIREFLIES[i];
+      const x = fly.x + Math.sin(now * 0.00055 + fly.phase) * 15;
+      if (x < cam.x - 24 || x > cam.x + view.w + 24) continue;
+      const y = fly.y + Math.cos(now * 0.00068 + fly.phase * 1.6) * 9;
+      if (y < cam.y - 20 || y > cam.y + view.h + 20) continue;
+      const alpha = 0.22 + 0.32 * (0.5 + 0.5 * Math.sin(now * 0.0012 + fly.phase * 2));
+      ctx2.fillStyle = `rgba(255, 228, 160, ${alpha})`;
+      ctx2.beginPath();
+      ctx2.arc(x, y, fly.r, 0, Math.PI * 2);
+      ctx2.fill();
+    }
+    ctx2.restore();
+  }
+
+  function render(now) {
+    const cw = gameCanvas.width;
+    const ch = gameCanvas.height;
+    if (!ctx || cw < 2 || ch < 2) return;
+    const sx = view.w / cw;
+    const sy = view.h / ch;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#060c20';
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.setTransform(1 / sx, 0, 0, 1 / sy, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+
+    ctx.save();
+    ctx.translate(-cam.x, -cam.y);
+    // The painted street is a fixed world layer, so move it with the same
+    // camera transform as the actors. Drawing it before this translate would
+    // leave the background nailed to the screen while the characters walk.
+    if (imageReady(mapImage)) ctx.drawImage(mapImage, 0, 0, WORLD.w, WORLD.h);
+    else drawFallbackMap(ctx);
+    drawLamps(ctx, now);
+    drawShadow(ctx, player.x, player.y + 2, 17, 5);
+    drawShadow(ctx, NPC.x, NPC.y + 2, 14, 4.5);
+
+    const actors = [
+      { y: NPC.y, draw: () => drawNpc(ctx, now) },
+      { y: player.y, draw: () => drawPlayer(ctx) }
+    ];
+    actors.sort((a, b) => a.y - b.y).forEach(actor => actor.draw());
+    drawFireflies(ctx, now);
+    ctx.restore();
+  }
+
+  /* ------------------------------------------------------------------------
+     Input
+     ------------------------------------------------------------------------ */
+  function clearGameInput() {
+    input.keys.clear();
+    input.touch.x = 0;
+    input.touch.y = 0;
+    input.touch.run = false;
+    joystickPointer = null;
+    if (joystickKnob) joystickKnob.style.transform = 'translate(-50%, -50%)';
+    if (joystick) joystick.classList.remove('is-active');
+    $$('.touch-btn', touchControls).forEach(btn => btn.classList.remove('is-pressed'));
+  }
+
+  function updateJoystickPosition(event) {
+    const rect = joystick.getBoundingClientRect();
+    if (rect.width < 2) return;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = event.clientX - cx;
+    let dy = event.clientY - cy;
+    const max = rect.width * 0.30;
+    const len = Math.hypot(dx, dy);
+    if (len > max) {
+      dx = dx / len * max;
+      dy = dy / len * max;
+    }
+    joystickKnob.style.transform = `translate(-50%, -50%) translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+    let nx = dx / max;
+    let ny = dy / max;
+    if (Math.hypot(nx, ny) < 0.14) {
+      nx = 0;
+      ny = 0;
+    }
+    input.touch.x = nx;
+    input.touch.y = ny;
+  }
+
+  function handleKeyDown(e) {
+    if (modal.current === 'settings') {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        closeSettings();
+      } else if (e.code === 'Tab') {
+        trapTab(e, settingsModal);
+      }
+      return;
+    }
+    if (modal.current === 'cg') {
+      if (e.code === 'Escape') e.preventDefault();
+      else if (e.code === 'Tab') trapTab(e, cgModal);
+      return;
+    }
+    if (modal.current === 'exit') {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        returnFromExit();
+      } else if (e.code === 'Tab') {
+        trapTab(e, exitScreen);
+      }
+      return;
+    }
+    if (dialogue.active) {
+      if (e.code === 'KeyZ' || e.code === 'Enter' || e.code === 'Space') {
+        if (e.repeat) return;
+        e.preventDefault();
+        advanceDialogue();
+      }
+      return;
+    }
+    if (appScreen !== 'game') return;
+
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'].includes(e.code)) {
+      input.keys.add(e.code);
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    if (e.code === 'KeyC' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      input.keys.add(e.code);
+      return;
+    }
+    if (e.code === 'KeyX') {
+      if (!e.repeat) {
+        e.preventDefault();
+        openSettings();
+      }
+      return;
+    }
+    if (e.code === 'KeyZ') {
+      if (!e.repeat) {
+        e.preventDefault();
+        interact();
+      }
+      return;
+    }
+    if (e.code === 'Enter' || e.code === 'Space') {
+      if (isNativeControl(e.target)) return;
+      if (!e.repeat && npcDistance() <= NPC.interactR) {
+        e.preventDefault();
+        interact();
+      }
+    }
+  }
+
+  function handleKeyUp(e) {
+    if (input.keys.has(e.code)) input.keys.delete(e.code);
+    if (appScreen === 'game' && !modal.current &&
+        (e.code.startsWith('Arrow') || ['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyZ'].includes(e.code)) &&
+        e.cancelable) {
+      e.preventDefault();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Event bindings
+     ------------------------------------------------------------------------ */
+  function bindEvents() {
+    window.addEventListener('pointerdown', handleFirstGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', handleFirstGesture, { capture: true });
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', () => {
+      clearGameInput();
+      if (appScreen === 'game') writeStore();
+    });
+    window.addEventListener('resize', () => {
+      updateDeviceMode();
+      if (appScreen === 'game') resizeGame();
+    });
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => {
+        updateDeviceMode();
+        if (appScreen === 'game') resizeGame();
+      }, 180);
+    });
+    window.addEventListener('pagehide', writeStore);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        clearGameInput();
+        writeStore();
+      } else {
+        lastFrame = performance.now();
+      }
+    });
+    if (window.ResizeObserver) {
+      try {
+        new ResizeObserver(() => {
+          if (appScreen === 'game') resizeGame();
+        }).observe(gameViewport);
+      } catch (err) { /* ignore */ }
+    }
+
+    musicToggle.addEventListener('click', toggleAudio);
+    gameSound.addEventListener('click', toggleAudio);
+
+    homeMenu.addEventListener('click', event => {
+      const button = event.target.closest('.menu-item');
+      if (!button || button.disabled) return;
+      const action = button.dataset.action;
+      if (action === 'new') requestNewGame();
+      else if (action === 'continue') continueGame();
+      else if (action === 'settings') openSettings();
+      else if (action === 'exit') openExit();
+    });
+    const setCurrentMenu = button => {
+      if (!button || button.disabled || !button.classList.contains('menu-item')) return;
+      $$('.menu-item', homeMenu).forEach(item => item.classList.remove('is-current'));
+      button.classList.add('is-current');
+    };
+    homeMenu.addEventListener('pointerover', event => {
+      setCurrentMenu(event.target.closest('.menu-item'));
+    });
+    homeMenu.addEventListener('focusin', event => {
+      setCurrentMenu(event.target.closest('.menu-item'));
+    });
+
+    cgWatch.addEventListener('click', watchCgHandler);
+    cgSkip.addEventListener('click', skipCgHandler);
+
+    settingsClose.addEventListener('click', closeSettings);
+    settingsDone.addEventListener('click', closeSettings);
+    settingsReset.addEventListener('click', resetSettings);
+    settingsModal.addEventListener('click', event => {
+      if (event.target === settingsModal) closeSettings();
+    });
+    exitReturn.addEventListener('click', returnFromExit);
+
+    $$('.device-option', settingsModal).forEach(btn => {
+      btn.addEventListener('click', () => setDevice(btn.dataset.device));
+    });
+    deviceOptions.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.code)) return;
+      event.preventDefault();
+      const current = settings.device === 'auto' ? (isMobileMode() ? 'mobile' : 'pc') : settings.device;
+      let next = current === 'pc' ? 'mobile' : 'pc';
+      if (event.code === 'Home') next = 'pc';
+      else if (event.code === 'End') next = 'mobile';
+      setDevice(next);
+      const target = $(`.device-option[data-device="${next}"]`, settingsModal);
+      if (target) target.focus({ preventScroll: true });
+    });
+
+    musicRange.addEventListener('input', () => {
+      settings.music = clamp(Math.round(num(musicRange.value, 70)), 0, 100);
+      musicOut.value = String(settings.music);
+      musicOut.textContent = String(settings.music);
+      writeStore();
+    });
+    sfxRange.addEventListener('input', () => {
+      settings.sfx = clamp(Math.round(num(sfxRange.value, 62)), 0, 100);
+      sfxOut.value = String(settings.sfx);
+      sfxOut.textContent = String(settings.sfx);
+      writeStore();
+    });
+    sfxRange.addEventListener('change', () => sfx('ui'));
+    voiceToggle.addEventListener('change', () => {
+      settings.voice = voiceToggle.checked;
+      writeStore();
+      if (settings.voice) sfx('type');
+    });
+    motionToggle.addEventListener('change', () => {
+      settings.motion = motionToggle.checked;
+      applyMotion();
+      writeStore();
+      sfx('ui');
+    });
+
+    gameSettings.addEventListener('click', openSettings);
+    dialogueLayer.addEventListener('click', event => {
+      if (!dialogue.active) return;
+      if (event.target.closest('button')) return;
+      advanceDialogue();
+    });
+
+    joystick.addEventListener('pointerdown', event => {
+      if (appScreen !== 'game' || modal.current || dialogue.active) return;
+      if (event.cancelable) event.preventDefault();
+      joystickPointer = event.pointerId;
+      try { joystick.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+      joystick.classList.add('is-active');
+      updateJoystickPosition(event);
+    });
+    joystick.addEventListener('pointermove', event => {
+      if (joystickPointer !== event.pointerId) return;
+      updateJoystickPosition(event);
+    });
+    const endJoystick = event => {
+      if (event.pointerId !== joystickPointer) return;
+      joystickPointer = null;
+      input.touch.x = 0;
+      input.touch.y = 0;
+      joystickKnob.style.transform = 'translate(-50%, -50%)';
+      joystick.classList.remove('is-active');
+    };
+    joystick.addEventListener('pointerup', endJoystick);
+    joystick.addEventListener('pointercancel', endJoystick);
+    joystick.addEventListener('lostpointercapture', endJoystick);
+    joystick.addEventListener('contextmenu', event => event.preventDefault());
+
+    $$('.touch-btn', touchControls).forEach(btn => {
+      const code = btn.dataset.touchKey;
+      btn.addEventListener('pointerdown', event => {
+        if (appScreen !== 'game' || modal.current || dialogue.active) return;
+        if (event.cancelable) event.preventDefault();
+        btn.classList.add('is-pressed');
+        try { btn.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+        // Z and X activate on click, after the finger lifts. Opening a modal
+        // or dialogue on pointerdown lets the browser's trailing synthetic
+        // click land on whatever has just appeared under the finger (for
+        // example, flipping the voice switch behind the settings panel).
+        // C is a hold-to-sprint control, so it still starts on pointerdown.
+        if (code === 'KeyC') input.touch.run = true;
+      });
+      const release = () => {
+        btn.classList.remove('is-pressed');
+        if (code === 'KeyC') input.touch.run = false;
+      };
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+      btn.addEventListener('lostpointercapture', release);
+      btn.addEventListener('click', () => {
+        if (appScreen !== 'game' || modal.current || dialogue.active) return;
+        if (code === 'KeyZ') interact();
+        else if (code === 'KeyX') openSettings();
+      });
+      btn.addEventListener('contextmenu', event => event.preventDefault());
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Main loop & init
+     ------------------------------------------------------------------------ */
+  function frame(now) {
+    const dt = clamp((now - lastFrame) / 1000, 0, 0.05);
+    lastFrame = now;
+    updateTracks(now);
+    if (appScreen === 'game') {
+      if (dialogue.active) updateDialogue(dt);
+      else if (!modal.current) updatePlayer(dt);
+      if (!dialogue.active && !modal.current) {
+        saveClock += dt;
+        if (saveClock >= 1) {
+          saveClock = 0;
+          writeStore();
+        }
+      }
+      updateCamera(dt);
+      updatePrompt();
+      render(now);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function init() {
+    // Initial DOM state (CSS also knows .hidden; setting hidden here makes the
+    // overlays inaccessible until they are opened deliberately).
+    [settingsModal, cgModal, exitScreen].forEach(el => {
+      el.hidden = true;
+      el.classList.add('hidden');
+      el.setAttribute('aria-hidden', 'true');
+    });
+    dialogueLayer.hidden = true;
+    dialogueLayer.setAttribute('aria-hidden', 'true');
+    interactPrompt.hidden = true;
+    cgNote.hidden = true;
+    cgNote.setAttribute('aria-hidden', 'true');
+    gameScreen.classList.remove('dialogue-open');
+    dialogueBox.tabIndex = -1;
+    gameCanvas.tabIndex = -1;
+    panelList.forEach(panel => { if (panel) panel.tabIndex = -1; });
+
+    app.dataset.screen = 'boot';
+    activateScreen(bootScreen);
+    applyMotion();
+    updateDeviceMode();
+    syncSettingsUI();
+    syncHomeProgress();
+    updateObjective();
+    bindEvents();
+
+    const imagesReady = Promise.all([
+      loadImage(mapImage, 'assets/img/map.png'),
+      loadImage(heroImage, 'assets/img/hero-sheet.png'),
+      loadImage(npcImage, 'assets/img/npc.png')
+    ]);
+    // Never leave the player staring at the loading screen: if an image stalls,
+    // enter the game and let the canvas fallback keep the night alive.
+    Promise.race([imagesReady, wait(4800)])
+      .then(() => wait(1250))
+      .then(() => {
+        if (appScreen === 'boot') enterHome();
+      });
+
+    lastFrame = performance.now();
+    requestAnimationFrame(frame);
+  }
+
+  init();
+})();
