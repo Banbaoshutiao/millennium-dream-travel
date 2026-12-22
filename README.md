@@ -1,11 +1,17 @@
 # 梦维行 · 千禧年之梦
 
-一款像素风网页 RPG，支持电脑键盘与手机触屏。
+一款可在线游玩的像素风网页 RPG，支持电脑键盘与手机触屏。
+
+## 在线游玩
+
+**GitHub Pages**：<https://banbaoshutiao.github.io/millennium-dream-travel/>
+
+**GitHub 仓库**：<https://github.com/Banbaoshutiao/millennium-dream-travel>
 
 ## 开始游戏
 
 - 直接用浏览器打开 `index.html` 即可游玩。
-- 也可以在 `D:\A千禧年` 打开终端后运行：
+- 也可以在项目根目录打开终端后运行：
 
   ```powershell
   python -m http.server 8765
