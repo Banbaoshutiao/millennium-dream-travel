@@ -44,10 +44,6 @@
       <div class="home-flash" aria-hidden="true"></div>
 
       <header class="home-topline">
-        <div class="home-stamp">
-          <span class="stamp-lamp" aria-hidden="true"></span>
-          <span>梦溪街 · 深夜 23:59</span>
-        </div>
         <button id="music-toggle" class="music-toggle" type="button" aria-pressed="true" aria-label="切换主界面音乐">
           <span class="music-icon" aria-hidden="true">♪</span>
           <span id="music-toggle-label">点击开启原声</span>
@@ -68,7 +64,7 @@
           <span class="sub-text">千禧年之梦</span>
           <span class="sub-rule sub-rule--short" aria-hidden="true"></span>
         </div>
-        <p class="logo-desc">在千禧年的最后一个梦里，<br class="desktop-break">替旧街再亮一次灯。</p>
+        <p class="logo-desc">在千禧年的最后一个梦里，<br class="desktop-break">完成属于自己的旅途</p>
       </div>
 
       <div class="home-portrait" aria-hidden="true">
@@ -77,7 +73,7 @@
         <img id="home-portrait-img" src="assets/img/test-character.png" alt="" draggable="false">
         <div class="portrait-caption">
           <span>NO. 07</span>
-          <b>梦的引路人</b>
+          <b>行商</b>
         </div>
       </div>
 
@@ -137,7 +133,7 @@
           </div>
           <div class="hud-actions">
             <button id="game-sound" class="hud-icon-btn" type="button" aria-label="切换音乐" aria-pressed="true">♪</button>
-            <button id="game-settings" class="hud-settings-btn" type="button"><span>X</span> 塑梦</button>
+            <button id="game-settings" class="hud-settings-btn" type="button" aria-label="打开背包（X）"><span>X</span> 背包</button>
           </div>
         </header>
 
@@ -152,7 +148,7 @@
             <img src="assets/img/hero-portrait.png" alt="主角立绘" draggable="false">
             <span class="portrait-tag">主角</span>
           </div>
-          <div class="dialogue-portrait dialogue-portrait--right is-speaking" id="dialogue-portrait-npc">
+          <div class="dialogue-portrait dialogue-portrait--right" id="dialogue-portrait-npc">
             <img src="assets/img/test-character.png" alt="测试人物立绘" draggable="false">
             <span class="portrait-tag">测试人物</span>
           </div>
@@ -163,7 +159,7 @@
             </div>
             <p id="dialogue-text" class="dialogue-text"></p>
             <div class="dialogue-next">
-              <span id="dialogue-progress" class="dialogue-progress">01 / 06</span>
+              <span id="dialogue-progress" class="dialogue-progress">01 / 04</span>
               <span class="next-label">继续</span>
               <kbd>Z</kbd>
               <span class="next-triangle" aria-hidden="true">▾</span>
@@ -184,7 +180,7 @@
           </div>
           <div class="action-pad">
             <button class="touch-btn touch-btn--z" data-touch-key="KeyZ" type="button" aria-label="Z，调查与交谈"><span>Z</span><small>调查</small></button>
-            <button class="touch-btn touch-btn--x" data-touch-key="KeyX" type="button" aria-label="X，打开塑梦设置"><span>X</span><small>塑梦</small></button>
+            <button class="touch-btn touch-btn--x" data-touch-key="KeyX" type="button" aria-label="X，打开背包"><span>X</span><small>背包</small></button>
             <button class="touch-btn touch-btn--c" data-touch-key="KeyC" type="button" aria-label="C，按住疾行"><span>C</span><small>疾行</small></button>
           </div>
         </div>
@@ -192,12 +188,105 @@
         <div class="keyboard-legend" aria-hidden="true">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 行走</span>
           <span><kbd>Z</kbd> 交谈</span>
-          <span><kbd>X</kbd> 塑梦</span>
+          <span><kbd>X</kbd> 背包</span>
           <span><kbd>C</kbd> 疾行</span>
         </div>
-        <div class="mobile-legend" aria-hidden="true">摇杆行走 · Z 调查 · X 塑梦 · C 疾行</div>
+        <div class="mobile-legend" aria-hidden="true">摇杆行走 · Z 调查 · X 背包 · C 疾行</div>
       </div>
     </section>
+
+    <!-- ───────────────── BAG：背包 ───────────────── -->
+    <div id="bag-modal" class="modal bag-modal hidden" role="dialog" aria-modal="true" aria-labelledby="bag-title" aria-describedby="bag-desc">
+      <div class="modal-panel bag-panel">
+        <header class="bag-head">
+          <div class="bag-head-copy">
+            <span class="modal-kicker">BACKPACK <i>//</i> 行囊</span>
+            <h2 id="bag-title">背包</h2>
+            <p id="bag-desc" class="bag-desc">把走过的路，收进今夜的行囊。</p>
+          </div>
+          <button id="bag-close" class="modal-x" type="button" aria-label="关闭背包">×</button>
+        </header>
+
+        <div class="bag-layout">
+          <nav class="bag-menu" aria-label="背包菜单">
+            <button class="bag-item is-current" data-bag-action="items" type="button">
+              <span class="bag-item-index" aria-hidden="true">01</span>
+              <span class="bag-item-label">物品</span>
+              <span class="bag-item-en" aria-hidden="true">ITEMS</span>
+              <span class="bag-item-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="bag-item" data-bag-action="skills" type="button">
+              <span class="bag-item-index" aria-hidden="true">02</span>
+              <span class="bag-item-label">技能</span>
+              <span class="bag-item-en" aria-hidden="true">SKILLS</span>
+              <span class="bag-item-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="bag-item" data-bag-action="equipment" type="button">
+              <span class="bag-item-index" aria-hidden="true">03</span>
+              <span class="bag-item-label">装备</span>
+              <span class="bag-item-en" aria-hidden="true">EQUIP</span>
+              <span class="bag-item-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="bag-item" data-bag-action="status" type="button">
+              <span class="bag-item-index" aria-hidden="true">04</span>
+              <span class="bag-item-label">状态</span>
+              <span class="bag-item-en" aria-hidden="true">STATUS</span>
+              <span class="bag-item-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="bag-item" data-bag-action="settings" type="button">
+              <span class="bag-item-index" aria-hidden="true">05</span>
+              <span class="bag-item-label">设置</span>
+              <span class="bag-item-en" aria-hidden="true">SETTINGS</span>
+              <span class="bag-item-arrow" aria-hidden="true">›</span>
+            </button>
+            <button class="bag-item" data-bag-action="exit" type="button">
+              <span class="bag-item-index" aria-hidden="true">06</span>
+              <span class="bag-item-label">退出</span>
+              <span class="bag-item-en" aria-hidden="true">MAIN MENU</span>
+              <span class="bag-item-arrow" aria-hidden="true">›</span>
+            </button>
+          </nav>
+
+          <section class="bag-profile" aria-label="梦游者角色信息">
+            <div class="bag-profile-kicker">
+              <span>DREAMWALKER</span><i aria-hidden="true"></i><span>NO. 0001</span>
+            </div>
+            <div class="bag-profile-main">
+              <div class="bag-portrait">
+                <img src="assets/img/hero-portrait.png" alt="梦游者的半身立绘" draggable="false">
+                <span class="bag-portrait-mark" aria-hidden="true">梦</span>
+              </div>
+              <div class="bag-identity">
+                <p class="bag-role">行于千禧年的旅人</p>
+                <h3 class="bag-name">梦游者</h3>
+                <p class="bag-level">LV <b>1</b></p>
+                <p class="bag-level-note" aria-hidden="true">NIGHT WANDERER</p>
+              </div>
+            </div>
+            <div class="bag-vitals">
+              <div class="bag-vital bag-vital--san">
+                <div class="bag-vital-head">
+                  <span class="bag-vital-label">SAN</span>
+                  <span class="bag-vital-value">100</span>
+                </div>
+                <div class="bag-bar" role="meter" aria-label="SAN" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></div>
+              </div>
+              <div class="bag-vital bag-vital--mp">
+                <div class="bag-vital-head">
+                  <span class="bag-vital-label">MP</span>
+                  <span class="bag-vital-value">100</span>
+                </div>
+                <div class="bag-bar" role="meter" aria-label="MP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="bag-notice-slot">
+          <div id="bag-notice" class="bag-notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+        </div>
+      </div>
+    </div>
 
     <!-- ───────────────── 开场提问：是否跳过开场 CG ───────────────── -->
     <div id="cg-modal" class="modal cg-modal hidden" role="dialog" aria-modal="true" aria-labelledby="cg-title" aria-describedby="cg-desc">

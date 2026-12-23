@@ -38,18 +38,13 @@
     { x: 399, y: 288 }, { x: 1073, y: 288 }, { x: 1503, y: 288 }
   ];
   const MAIN_SCRIPT = [
-    { speaker: '测试人物', text: '你也听见那声钟响了吗？每年最后一夜，梦溪街都会少一盏灯。' },
-    { speaker: '主角', text: '听见了。所以我站在这里——有什么心愿，交给我吧。' },
-    { speaker: '测试人物', text: '我想让街角那家旧网吧，再亮一次霓虹。让晚归的人知道，还有地方可以去。' },
-    { speaker: '主角', text: '那就把今晚的梦，借给它三分钟。灯会记得，你也会。' },
-    { speaker: '测试人物', text: '看，招牌亮了。原来千禧年没有走远，它只是在等有人回头。' },
-    { speaker: '测试人物', text: '谢谢你，做梦的人。等钟声落下，我们就在下一场梦里再见。' }
+    { speaker: '测试人物', text: '欢迎来到这里，孩子。我知道你现在十分茫然自己为何会来到这..但为此我也无法解释原因' },
+    { speaker: '旁白', text: '你静静的看着他的脸，尽管他脸上什么都没有' },
+    { speaker: '测试人物', text: '......' },
+    { speaker: '测试人物', text: '四处走走吧孩子，梦还很长' }
   ];
-  const AFTER_SCRIPT = [
-    { speaker: '测试人物', text: '灯还亮着呢。再站一会儿吧，今晚的风很温柔。' },
-    { speaker: '主角', text: '嗯。等钟声敲过十二下，我就把这条街，好好记在心里。' },
-    { speaker: '测试人物', text: '一言为定。下一场梦，也要记得抬头看看月亮。' }
-  ];
+  // 完成心愿后再与行商交谈，仍然重复这段梦中的开场。
+  const AFTER_SCRIPT = MAIN_SCRIPT;
   const OBJECTIVE_OPEN = '走近站在网吧门口的那个人，按 Z 与「测试人物」交谈。';
   const OBJECTIVE_DONE = '心愿已了。随便逛逛吧，梦溪街的灯会为你亮到天亮。';
 
@@ -101,6 +96,11 @@
   const cgNote = $('#cg-note');
   const cgWatch = $('#cg-watch');
   const cgSkip = $('#cg-skip');
+  const bagModal = $('#bag-modal');
+  const bagPanel = $('.bag-panel', bagModal);
+  const bagClose = $('#bag-close');
+  const bagNotice = $('#bag-notice');
+  const firstBagItem = $('.bag-item', bagModal);
   const settingsModal = $('#settings-modal');
   const settingsPanel = $('.settings-panel', settingsModal);
   const settingsClose = $('#settings-close');
@@ -118,7 +118,7 @@
   const exitReturn = $('#exit-return');
   const toast = $('#toast');
   const ctx = gameCanvas.getContext('2d', { alpha: false });
-  const panelList = [settingsPanel, cgPanel];
+  const panelList = [settingsPanel, cgPanel, bagPanel];
 
   /* ------------------------------------------------------------------------
      Persistent state
@@ -192,6 +192,7 @@
      ------------------------------------------------------------------------ */
   let appScreen = 'boot';
   const modal = { current: null, previousFocus: null };
+  let settingsReturnToBag = false;
   const player = { x: game.x, y: game.y, facing: game.facing, moving: false, walkTime: 0 };
   const cam = { x: 0, y: 0 };
   const view = { w: 960, h: 540, cssW: 960, cssH: 540, scaleX: 1, scaleY: 1, dpr: 1 };
@@ -401,7 +402,7 @@
     btnContinue.setAttribute('aria-disabled', String(!exists));
     if (!exists) continueNote.textContent = '暂无梦迹';
     else if (game.completed) continueNote.textContent = '心愿已了';
-    else if (game.progress > 0) continueNote.textContent = `梦迹 ${pad2(game.progress)} / 06`;
+    else if (game.progress > 0) continueNote.textContent = `梦迹 ${pad2(game.progress)} / ${pad2(MAIN_SCRIPT.length)}`;
     else continueNote.textContent = '梦迹尚新';
   }
 
@@ -721,8 +722,9 @@
     if (fallback && typeof fallback.focus === 'function') fallback.focus({ preventScroll: true });
   }
 
-  function openSettings() {
+  function openSettings(fromBag = false) {
     if (modal.current || appScreen === 'boot' || appScreen === 'exit' || dialogue.active) return;
+    settingsReturnToBag = fromBag === true;
     modal.previousFocus = document.activeElement;
     modal.current = 'settings';
     clearGameInput();
@@ -741,6 +743,8 @@
 
   function closeSettings() {
     if (modal.current !== 'settings') return;
+    const returnToBag = settingsReturnToBag;
+    settingsReturnToBag = false;
     settingsModal.classList.add('hidden');
     settingsModal.hidden = true;
     settingsModal.setAttribute('aria-hidden', 'true');
@@ -752,6 +756,92 @@
     }
     restoreFocus(appScreen === 'game' ? gameCanvas : homeNewBtn);
     sfx('close');
+    if (returnToBag && appScreen === 'game' && !dialogue.active) openBag();
+  }
+
+  /* ------------------------------------------------------------------------
+     Backpack overlay
+     ------------------------------------------------------------------------ */
+  function clearBagNotice() {
+    bagNotice.hidden = true;
+    bagNotice.textContent = '';
+  }
+
+  function showBagNotice(message) {
+    bagNotice.textContent = message;
+    bagNotice.hidden = false;
+  }
+
+  function hideBagUi() {
+    bagModal.classList.add('hidden');
+    bagModal.hidden = true;
+    bagModal.setAttribute('aria-hidden', 'true');
+    clearBagNotice();
+  }
+
+  function openBag() {
+    if (modal.current || appScreen !== 'game' || dialogue.active) return;
+    modal.previousFocus = document.activeElement;
+    modal.current = 'bag';
+    clearGameInput();
+    clearBagNotice();
+    bagModal.classList.remove('hidden');
+    bagModal.hidden = false;
+    bagModal.setAttribute('aria-hidden', 'false');
+    bagPanel.scrollTop = 0;
+    requestAnimationFrame(() => {
+      if (modal.current !== 'bag') return;
+      const current = $('.bag-item.is-current', bagModal) || firstBagItem;
+      if (current) current.focus({ preventScroll: true });
+    });
+    sfx('open');
+  }
+
+  function closeBag() {
+    if (modal.current !== 'bag') return;
+    hideBagUi();
+    modal.current = null;
+    writeStore();
+    restoreFocus(gameCanvas);
+    sfx('close');
+  }
+
+  function leaveBagForSettings() {
+    if (modal.current !== 'bag') return;
+    hideBagUi();
+    modal.current = null;
+    openSettings(true);
+  }
+
+  function exitBagToHome() {
+    if (modal.current !== 'bag') return;
+    hideBagUi();
+    modal.current = null;
+    modal.previousFocus = null;
+    clearTimeout(resumeTimer);
+    resumeTimer = 0;
+    writeStore();
+    enterHome();
+    sfx('close');
+    requestAnimationFrame(() => {
+      const target = game.started && !btnContinue.disabled ? btnContinue : homeNewBtn;
+      target.focus({ preventScroll: true });
+    });
+  }
+
+  function handleBagAction(action) {
+    if (modal.current !== 'bag') return;
+    if (action === 'items' || action === 'skills' || action === 'equipment') {
+      showBagNotice('当前功能正在开发中');
+      sfx('ui');
+    } else if (action === 'status') {
+      showBagNotice('来到一片全新的环境，这让你心情愉悦  当前情绪：稳定');
+      sfx('ui');
+    } else if (action === 'settings') {
+      leaveBagForSettings();
+    } else if (action === 'exit') {
+      exitBagToHome();
+    }
   }
 
   function openExit() {
@@ -925,8 +1015,8 @@
     updateAudioUI();
     if (fresh) {
       showGameToast(isMobileMode()
-        ? '摇杆行走 · 靠近人物后按 Z 交谈 · 按住 C 疾行'
-        : 'WASD 行走 · 靠近人物后按 Z 交谈 · 按住 C 疾行', 3400);
+        ? '摇杆行走 · Z 交谈 · X 背包 · C 疾行'
+        : 'WASD 行走 · Z 交谈 · X 背包 · C 疾行', 3400);
     } else if (resume) {
       resumeTimer = setTimeout(() => {
         resumeTimer = 0;
@@ -971,8 +1061,11 @@
     dialogueText.textContent = '';
     dialogueSpeaker.textContent = line.speaker;
     const heroSpeaks = line.speaker === '主角';
+    const isNarrator = line.speaker === '旁白';
     dialoguePortraitHero.classList.toggle('is-speaking', heroSpeaks);
-    dialoguePortraitNpc.classList.toggle('is-speaking', !heroSpeaks);
+    dialoguePortraitNpc.classList.toggle('is-speaking', !heroSpeaks && !isNarrator);
+    dialogueSpeaker.classList.toggle('is-narrator', isNarrator);
+    dialogueLayer.classList.toggle('is-narration', isNarrator);
     dialogueLayer.classList.remove('is-complete-line');
     const total = pad2(dialogue.lines.length);
     dialogueProgress.textContent = dialogue.after
@@ -1153,7 +1246,10 @@
   }
 
   function drawPlayer(ctx2) {
-    const frame = player.moving ? FRAME_COLUMNS[Math.floor(player.walkTime * 8) % FRAME_COLUMNS.length] : 0;
+    // Idle always rests on the middle column of the facing row (column 1).
+    const frame = player.moving
+      ? FRAME_COLUMNS[Math.floor(player.walkTime * 8) % FRAME_COLUMNS.length]
+      : 1;
     const row = FACING_ROW[player.facing] || 0;
     const dw = 68;
     const dh = 68;
@@ -1246,6 +1342,8 @@
     if (joystickKnob) joystickKnob.style.transform = 'translate(-50%, -50%)';
     if (joystick) joystick.classList.remove('is-active');
     $$('.touch-btn', touchControls).forEach(btn => btn.classList.remove('is-pressed'));
+    player.moving = false;
+    player.walkTime = 0;
   }
 
   function updateJoystickPosition(event) {
@@ -1296,6 +1394,15 @@
       }
       return;
     }
+    if (modal.current === 'bag') {
+      if (e.code === 'Escape' || e.code === 'KeyX') {
+        e.preventDefault();
+        if (!e.repeat) closeBag();
+      } else if (e.code === 'Tab') {
+        trapTab(e, bagModal);
+      }
+      return;
+    }
     if (dialogue.active) {
       if (e.code === 'KeyZ' || e.code === 'Enter' || e.code === 'Space') {
         if (e.repeat) return;
@@ -1318,7 +1425,7 @@
     if (e.code === 'KeyX') {
       if (!e.repeat) {
         e.preventDefault();
-        openSettings();
+        openBag();
       }
       return;
     }
@@ -1461,7 +1568,18 @@
       sfx('ui');
     });
 
-    gameSettings.addEventListener('click', openSettings);
+    gameSettings.addEventListener('click', openBag);
+
+    bagClose.addEventListener('click', closeBag);
+    bagModal.addEventListener('click', event => {
+      const item = event.target.closest('.bag-item');
+      if (item && bagModal.contains(item)) {
+        $$('.bag-item', bagModal).forEach(btn => btn.classList.toggle('is-current', btn === item));
+        handleBagAction(item.dataset.bagAction);
+        return;
+      }
+      if (event.target === bagModal) closeBag();
+    });
     dialogueLayer.addEventListener('click', event => {
       if (!dialogue.active) return;
       if (event.target.closest('button')) return;
@@ -1518,7 +1636,7 @@
       btn.addEventListener('click', () => {
         if (appScreen !== 'game' || modal.current || dialogue.active) return;
         if (code === 'KeyZ') interact();
-        else if (code === 'KeyX') openSettings();
+        else if (code === 'KeyX') openBag();
       });
       btn.addEventListener('contextmenu', event => event.preventDefault());
     });
@@ -1551,7 +1669,7 @@
   function init() {
     // Initial DOM state (CSS also knows .hidden; setting hidden here makes the
     // overlays inaccessible until they are opened deliberately).
-    [settingsModal, cgModal, exitScreen].forEach(el => {
+    [settingsModal, cgModal, exitScreen, bagModal].forEach(el => {
       el.hidden = true;
       el.classList.add('hidden');
       el.setAttribute('aria-hidden', 'true');
