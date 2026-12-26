@@ -44,6 +44,10 @@
       <div class="home-flash" aria-hidden="true"></div>
 
       <header class="home-topline">
+        <button id="landscape-toggle" class="music-toggle landscape-toggle" type="button" aria-label="全屏并切换为横屏游玩" hidden>
+          <span class="music-icon" aria-hidden="true">↻</span>
+          <span id="landscape-toggle-label" class="landscape-toggle-label">横屏游玩</span>
+        </button>
         <button id="music-toggle" class="music-toggle" type="button" aria-pressed="true" aria-label="切换主界面音乐">
           <span class="music-icon" aria-hidden="true">♪</span>
           <span id="music-toggle-label">点击开启原声</span>
@@ -132,8 +136,9 @@
             <p id="objective-text">走近站在网吧门口的那个人，按 Z 与「测试人物」交谈。</p>
           </div>
           <div class="hud-actions">
+            <button id="game-landscape-toggle" class="hud-landscape-btn landscape-toggle" type="button" aria-label="横屏游玩" title="横屏游玩" hidden><span aria-hidden="true">⛶</span></button>
             <button id="game-sound" class="hud-icon-btn" type="button" aria-label="切换音乐" aria-pressed="true">♪</button>
-            <button id="game-settings" class="hud-settings-btn" type="button" aria-label="打开背包（X）"><span>X</span> 背包</button>
+            <button id="game-settings" class="hud-settings-btn" type="button" aria-label="打开背包（X）"><span class="hud-settings-key">X</span><span class="hud-settings-label">背包</span></button>
           </div>
         </header>
 
@@ -279,7 +284,7 @@
           <span><kbd>X</kbd> 背包</span>
           <span><kbd>C</kbd> 疾行</span>
         </div>
-        <div class="mobile-legend" aria-hidden="true">摇杆行走 · Z 调查 · X 背包 · C 疾行</div>
+        <div class="mobile-legend" aria-hidden="true">手机横屏游玩更舒适 · 摇杆行走 · Z 调查 · X 背包 · C 疾行</div>
       </div>
     </section>
 

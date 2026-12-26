@@ -153,6 +153,7 @@
   const homeExitBtn = $('.menu-item[data-action="exit"]');
   const btnContinue = $('#btn-continue');
   const continueNote = $('#continue-note');
+  const landscapeToggles = $$('.landscape-toggle');
   const musicToggle = $('#music-toggle');
   const musicToggleLabel = $('#music-toggle-label');
   const gameSound = $('#game-sound');
@@ -320,6 +321,8 @@
   const shopState = { panel: 'main', talk: null };
   const audio = { unlocked: false, activeTrack: null };
   let joystickPointer = null;
+  let viewportOrientation = '';
+  let lastAppHeight = 0;
   let cgLoading = false;
   let cgTimerNote = 0;
   let cgTimerEnter = 0;
@@ -521,7 +524,86 @@
   }
 
   function updateDeviceMode() {
-    gameScreen.classList.toggle('device-mobile', isMobileMode());
+    const mobile = isMobileMode();
+    gameScreen.classList.toggle('device-mobile', mobile);
+    syncLandscapeToggle(mobile);
+  }
+
+  // Keep the fixed shell in sync with the visible viewport, not just the
+  // layout viewport. This avoids the bottom controls slipping behind a mobile
+  // browser's address bar and makes rotation safe-area changes take effect.
+  function syncAppHeight() {
+    const visibleHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const nextHeight = Math.round(visibleHeight > 0 ? visibleHeight : window.innerHeight);
+    if (nextHeight > 0 && Math.abs(nextHeight - lastAppHeight) > 0.5) {
+      lastAppHeight = nextHeight;
+      document.documentElement.style.setProperty('--app-height', `${nextHeight}px`);
+    }
+    const nextOrientation = window.innerWidth >= window.innerHeight ? 'landscape' : 'portrait';
+    if (nextOrientation !== viewportOrientation) {
+      const changed = viewportOrientation !== '';
+      viewportOrientation = nextOrientation;
+      document.documentElement.dataset.orientation = nextOrientation;
+      if (changed) clearGameInput();
+    }
+    syncLandscapeToggle();
+  }
+
+  function syncLandscapeToggle(mobile = isMobileMode()) {
+    const root = document.documentElement;
+    const canFullscreen = Boolean(root.requestFullscreen || root.webkitRequestFullscreen);
+    let coarsePointer = false;
+    try { coarsePointer = window.matchMedia('(pointer: coarse)').matches; } catch (err) { /* ignore */ }
+    const isFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    const label = isFullscreen ? '退出全屏' : (window.innerWidth < window.innerHeight ? '横屏游玩' : '全屏游玩');
+    landscapeToggles.forEach(toggle => {
+      toggle.hidden = !(canFullscreen && (mobile || coarsePointer));
+      const labelEl = $('.landscape-toggle-label', toggle);
+      if (labelEl && labelEl.textContent !== label) labelEl.textContent = label;
+      toggle.setAttribute('aria-label', isFullscreen
+        ? '退出全屏'
+        : (window.innerWidth < window.innerHeight
+          ? '横屏游玩：尝试全屏并锁定横屏'
+          : '全屏游玩：进入全屏，横屏更舒适'));
+      toggle.title = label;
+    });
+  }
+
+  async function toggleLandscapeMode() {
+    const root = document.documentElement;
+    const fullscreenElement = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fullscreenElement) {
+      if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+        try { screen.orientation.unlock(); } catch (err) { /* ignore */ }
+      }
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) {
+        try {
+          const result = exit.call(document);
+          if (result && typeof result.then === 'function') await result;
+        } catch (err) { /* ignore */ }
+      }
+      syncLandscapeToggle();
+      return;
+    }
+    const request = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (!request) {
+      showToast('请旋转手机为横屏；也可以从浏览器菜单开启全屏', 3000);
+      return;
+    }
+    try {
+      const result = request.call(root, { navigationUI: 'hide' });
+      if (result && typeof result.then === 'function') await result;
+    } catch (err) {
+      showToast('横屏需要全屏权限；请直接旋转手机，或从浏览器菜单开启全屏', 3200);
+      return;
+    }
+    if (screen.orientation && typeof screen.orientation.lock === 'function') {
+      try { await screen.orientation.lock('landscape'); } catch (err) { /* manual rotation still works */ }
+    }
+    if (window.innerWidth < window.innerHeight) showToast('请把手机旋转为横屏', 2600);
+    else showToast('已进入全屏，横屏游玩更舒适', 2200);
+    syncLandscapeToggle();
   }
 
   function applyMotion() {
@@ -2160,14 +2242,26 @@
       if (appScreen === 'game') writeStore();
     });
     window.addEventListener('resize', () => {
+      syncAppHeight();
       updateDeviceMode();
       if (appScreen === 'game') resizeGame();
     });
     window.addEventListener('orientationchange', () => {
       setTimeout(() => {
+        syncAppHeight();
         updateDeviceMode();
         if (appScreen === 'game') resizeGame();
       }, 180);
+    });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => {
+        syncAppHeight();
+        updateDeviceMode();
+        if (appScreen === 'game') resizeGame();
+      });
+    }
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach(name => {
+      document.addEventListener(name, () => syncLandscapeToggle());
     });
     window.addEventListener('pagehide', writeStore);
     document.addEventListener('visibilitychange', () => {
@@ -2188,6 +2282,7 @@
 
     musicToggle.addEventListener('click', toggleAudio);
     gameSound.addEventListener('click', toggleAudio);
+    landscapeToggles.forEach(toggle => toggle.addEventListener('click', toggleLandscapeMode));
 
     homeMenu.addEventListener('click', event => {
       const button = event.target.closest('.menu-item');
@@ -2406,6 +2501,7 @@
 
     app.dataset.screen = 'boot';
     activateScreen(bootScreen);
+    syncAppHeight();
     applyMotion();
     updateDeviceMode();
     syncSettingsUI();
