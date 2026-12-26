@@ -158,6 +158,7 @@
               <span class="dialogue-speaker" id="dialogue-speaker">测试人物</span>
             </div>
             <p id="dialogue-text" class="dialogue-text"></p>
+            <div id="dialogue-choices" class="dialogue-choices" role="group" aria-label="对话选项" hidden></div>
             <div class="dialogue-next">
               <span id="dialogue-progress" class="dialogue-progress">01 / 04</span>
               <span class="next-label">继续</span>
@@ -166,6 +167,93 @@
             </div>
           </div>
         </div>
+
+        <section id="shop-layer" class="shop-layer" role="dialog" aria-modal="true" aria-labelledby="shop-title" aria-describedby="shop-dialogue-text" hidden>
+          <div class="shop-shade" aria-hidden="true"></div>
+          <header class="shop-header">
+            <div class="shop-brand">
+              <span class="shop-kicker">MOONLIGHT SHOP <i>//</i> 千禧夜市</span>
+              <h2 id="shop-title">夜航杂货铺</h2>
+            </div>
+            <div class="shop-wallet" aria-label="当前所持金钱">
+              <small>所持金钱 <i>GOLD</i></small>
+              <strong><span id="shop-money">0</span><em>G</em></strong>
+            </div>
+          </header>
+
+          <div class="shop-scene" aria-hidden="true">
+            <span class="shop-lantern shop-lantern--one"></span>
+            <span class="shop-lantern shop-lantern--two"></span>
+            <span class="shop-lantern shop-lantern--three"></span>
+            <img class="shop-merchant" src="assets/img/test-character2.png" alt="" data-character="test-character2" draggable="false">
+            <div class="shop-nameplate"><small>SHOPKEEPER</small><strong>商人</strong></div>
+          </div>
+
+          <aside class="shop-menu" aria-label="商店菜单">
+            <div class="shop-menu-head"><span>SELECT</span><i aria-hidden="true"></i><small>今夜想要什么？</small></div>
+            <div id="shop-menu-main" class="shop-menu-list">
+              <button class="shop-option" type="button" data-shop-main="buy">
+                <span class="shop-option-no" aria-hidden="true">01</span>
+                <span class="shop-option-label">购买</span>
+                <span class="shop-option-en" aria-hidden="true">BUY</span>
+                <span class="shop-option-arrow" aria-hidden="true">›</span>
+              </button>
+              <button class="shop-option" type="button" data-shop-main="talk">
+                <span class="shop-option-no" aria-hidden="true">02</span>
+                <span class="shop-option-label">对话</span>
+                <span class="shop-option-en" aria-hidden="true">TALK</span>
+                <span class="shop-option-arrow" aria-hidden="true">›</span>
+              </button>
+              <button class="shop-option" type="button" data-shop-main="leave">
+                <span class="shop-option-no" aria-hidden="true">03</span>
+                <span class="shop-option-label">离开</span>
+                <span class="shop-option-en" aria-hidden="true">LEAVE</span>
+                <span class="shop-option-arrow" aria-hidden="true">›</span>
+              </button>
+            </div>
+
+            <div id="shop-menu-dialogue" class="shop-menu-list shop-menu-list--sub" hidden>
+              <button class="shop-option shop-option--sub" type="button" data-shop-topic="chat">
+                <span class="shop-option-no" aria-hidden="true">01</span>
+                <span class="shop-option-label">闲聊</span>
+                <span class="shop-option-en" aria-hidden="true">SMALL TALK</span>
+                <span class="shop-option-arrow" aria-hidden="true">›</span>
+              </button>
+              <button class="shop-option shop-option--sub" type="button" data-shop-topic="joke">
+                <span class="shop-option-no" aria-hidden="true">02</span>
+                <span class="shop-option-label">打趣</span>
+                <span class="shop-option-en" aria-hidden="true">TEASE</span>
+                <span class="shop-option-arrow" aria-hidden="true">›</span>
+              </button>
+              <button class="shop-option shop-option--sub" type="button" data-shop-topic="flirt">
+                <span class="shop-option-no" aria-hidden="true">03</span>
+                <span class="shop-option-label">调情</span>
+                <span class="shop-option-en" aria-hidden="true">FLIRT</span>
+                <span class="shop-option-arrow" aria-hidden="true">›</span>
+              </button>
+              <button class="shop-back-btn" type="button" data-shop-back="main">
+                <span aria-hidden="true">‹</span> 返回
+              </button>
+            </div>
+
+            <div id="shop-menu-goods" class="shop-goods-menu" hidden>
+              <div id="shop-goods-list" class="shop-goods-list"></div>
+              <button class="shop-back-btn" type="button" data-shop-back="main">
+                <span aria-hidden="true">‹</span> 返回
+              </button>
+            </div>
+          </aside>
+
+          <section id="shop-dialogue" class="shop-dialogue" aria-label="商店对话">
+            <div class="shop-dialogue-head">
+              <span id="shop-speaker" class="shop-speaker">商人</span>
+              <i aria-hidden="true"></i>
+              <small>MOONLIGHT MERCHANT</small>
+            </div>
+            <p id="shop-dialogue-text" class="shop-dialogue-text" aria-live="polite">随便看看吧孩子......看看有什么想要的</p>
+            <button id="shop-talk-next" class="shop-talk-next" type="button" hidden><span>继续</span><kbd>Z</kbd><b aria-hidden="true">▾</b></button>
+          </section>
+        </section>
 
         <div id="touch-controls" class="touch-controls" aria-label="手机虚拟按键">
           <div class="joystick-side">
@@ -251,6 +339,10 @@
             <div class="bag-profile-kicker">
               <span>DREAMWALKER</span><i aria-hidden="true"></i><span>NO. 0001</span>
             </div>
+            <div class="bag-wallet" aria-label="所持金钱">
+              <span class="bag-wallet-label">GOLD</span>
+              <strong><span id="bag-money">0</span><small>G</small></strong>
+            </div>
             <div class="bag-profile-main">
               <div class="bag-portrait">
                 <img src="assets/img/hero-portrait.png" alt="梦游者的半身立绘" draggable="false">
@@ -279,6 +371,13 @@
                 <div class="bag-bar" role="meter" aria-label="MP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></div>
               </div>
             </div>
+            <section id="bag-inventory" class="bag-inventory" aria-live="polite" hidden>
+              <div class="bag-inventory-head">
+                <span id="bag-inventory-title">物品</span>
+                <small id="bag-inventory-count"></small>
+              </div>
+              <div id="bag-inventory-list" class="bag-inventory-list"></div>
+            </section>
           </section>
         </div>
 
